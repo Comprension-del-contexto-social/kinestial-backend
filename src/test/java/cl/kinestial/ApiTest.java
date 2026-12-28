@@ -370,6 +370,75 @@ class ApiTest {
 	}
 
 	@Test
+	void restablecerElAccesoCambiaLaContrasenaYCierraLasSesiones(CapturedOutput salida) {
+		String rut = rutNuevo();
+		var creada = crear(camila, rut).cuerpo();
+		String ruta = "/pacientes/" + creada.get("id").asString() + "/restablecimiento";
+		assertThat(camila.post(ruta, null).codigo()).isEqualTo("CUENTA_PENDIENTE");
+		activar(new Cliente(puerto), rut, creada.get("credencial").asString());
+		var abierta = new Cliente(puerto).ingresar(rut, "rodilla-azul");
+
+		// Solo la encargada: ni la adyacente, ni otro paciente, ni la propia persona.
+		assertThat(new Cliente(puerto).ingresar(DANIELA).post(ruta, null).estado()).isEqualTo(403);
+		assertThat(new Cliente(puerto).ingresar(ANA).post(ruta, null).estado()).isEqualTo(403);
+		assertThat(abierta.post(ruta, null).estado()).isEqualTo(403);
+		assertThat(new Cliente(puerto).ingresar(especialistaNuevo(null)).post(ruta, null).estado()).isEqualTo(404);
+
+		String anulada = camila.post(ruta, null).cuerpo().get("credencial").asString();
+		var emitida = camila.post(ruta, null);
+		assertThat(emitida.estado()).isEqualTo(201);
+		String credencial = emitida.cuerpo().get("credencial").asString();
+		assertThat(Instant.parse(emitida.cuerpo().get("expiraEn").asString())).isBefore(Instant.now().plusSeconds(86_401));
+		assertThat(abierta.get("/mi-panel").estado()).as("pedirlo no deja a nadie fuera").isEqualTo(200);
+		assertThat(restablecer(rut, anulada)).isEqualTo(400);
+		assertThat(restablecer("12345678-5", credencial)).isEqualTo(400);
+
+		// Aunque la contraseña olvidada haya frenado los intentos.
+		for (int i = 0; i < 6; i++) {
+			new Cliente(puerto).post("/autenticacion/ingresar", "{\"rut\":\"%s\",\"contrasena\":\"olvidada\"}".formatted(rut));
+		}
+		assertThat(restablecer(rut, credencial)).isEqualTo(204);
+		assertThat(restablecer(rut, credencial)).as("un solo uso").isEqualTo(400);
+		assertThat(abierta.get("/mi-panel").estado()).as("la sesión anterior se cierra").isEqualTo(401);
+		assertThat(new Cliente(puerto).post("/autenticacion/ingresar", "{\"rut\":\"%s\",\"contrasena\":\"rodilla-azul\"}".formatted(rut)).estado()).isEqualTo(401);
+		assertThat(new Cliente(puerto).ingresar(rut, "codo-verde-9").get("/mi-panel").estado()).isEqualTo(200);
+		assertThat(jdbc.sql("select count(*) from identidad.registro_acceso where accion = 'RESTABLECER_ACCESO' and paciente_id = ?::uuid")
+			.param(creada.get("id").asString()).query(Integer.class).single()).isEqualTo(2);
+		assertThat(salida.getAll()).doesNotContain(rut, credencial);
+	}
+
+	private int restablecer(String rut, String credencial) {
+		return new Cliente(puerto).post("/autenticacion/activar",
+			"{\"rut\":\"%s\",\"credencial\":\"%s\",\"contrasena\":\"codo-verde-9\"}".formatted(rut, credencial)).estado();
+	}
+
+	@Test
+	void unRestablecimientoVenceAlDiaYSoloValeElUltimo() throws Exception {
+		String rut = rutNuevo();
+		var creada = crear(camila, rut).cuerpo();
+		String ruta = "/pacientes/" + creada.get("id").asString() + "/restablecimiento";
+		activar(new Cliente(puerto), rut, creada.get("credencial").asString());
+		assertThat(aLaVez(6, () -> new Cliente(puerto).ingresar(CAMILA).post(ruta, null).estado())).containsOnly(201);
+		assertThat(jdbc.sql("select count(*) from identidad.credencial_activacion where usada_en is null and cuenta_id = (select id from identidad.cuenta where rut = ?)")
+			.param(rut).query(Integer.class).single()).isEqualTo(1);
+		String credencial = camila.post(ruta, null).cuerpo().get("credencial").asString();
+		jdbc.sql("update identidad.credencial_activacion set expira_en = now() where usada_en is null and cuenta_id = (select id from identidad.cuenta where rut = ?)").param(rut).update();
+		assertThat(restablecer(rut, credencial)).isEqualTo(400);
+	}
+
+	@Test
+	void laCuentaDeUnEspecialistaNoSeRestableceDesdeUnaFicha() {
+		String rut = rutNuevo();
+		var creada = crear(camila, rut).cuerpo();
+		activar(new Cliente(puerto), rut, creada.get("credencial").asString());
+		jdbc.sql("""
+			insert into identidad.vinculo_profesional select gen_random_uuid(), c.id, v.institucion_id, 'Medicina', true, now()
+			from identidad.cuenta c, identidad.vinculo_profesional v join identidad.cuenta d on d.id = v.cuenta_id
+			where c.rut = ? and d.rut = ?""").params(rut, CAMILA).update();
+		assertThat(camila.post("/pacientes/" + creada.get("id").asString() + "/restablecimiento", null).codigo()).isEqualTo("NO_DISPONIBLE");
+	}
+
+	@Test
 	void unaCredencialVencidaNoSirve() {
 		String rut = rutNuevo();
 		String credencial = crear(camila, rut).cuerpo().get("credencial").asString();

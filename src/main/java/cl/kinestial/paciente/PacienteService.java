@@ -144,6 +144,17 @@ class PacienteService {
 		return credenciales.emitir(quien.paciente().getCuenta(), quien.vinculo());
 	}
 
+	@Transactional
+	CredencialEmitida restablecerAcceso(CuentaAutenticada cuenta, UUID id) {
+		var quien = acceso.acceder(cuenta, id);
+		if (!quien.esEncargado()) {
+			throw Rechazo.sinPermiso();
+		}
+		CredencialEmitida credencial = credenciales.restablecer(quien.paciente().getCuenta(), quien.vinculo());
+		acceso.registrar(quien, RegistroAcceso.Accion.RESTABLECER_ACCESO);
+		return credencial;
+	}
+
 	private static Relacion relacion(boolean esEncargado) {
 		return esEncargado ? Relacion.ENCARGADO : Relacion.ADYACENTE;
 	}

@@ -15,6 +15,11 @@ interface CredencialRepository extends JpaRepository<CredencialActivacion, UUID>
 	@Query("select c from CredencialActivacion c where c.hashCredencial = :hash")
 	Optional<CredencialActivacion> porHash(String hash);
 
+	/** Las emisiones simultáneas pasan de a una: solo queda vigente la última. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select c from Cuenta c where c.id = :cuentaId")
+	Cuenta bloquear(UUID cuentaId);
+
 	@Modifying
 	@Query("delete from CredencialActivacion c where c.cuenta.id = :cuentaId and c.usadaEn is null")
 	void borrarSinUsar(UUID cuentaId);

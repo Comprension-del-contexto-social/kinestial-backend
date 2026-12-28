@@ -57,6 +57,12 @@ class PacienteController {
 		return pacientes.emitirCredencial(yo, id);
 	}
 
+	@PostMapping("/{id}/restablecimiento")
+	@ResponseStatus(HttpStatus.CREATED)
+	CredencialEmitida restablecimiento(@AuthenticationPrincipal CuentaAutenticada yo, @PathVariable UUID id) {
+		return pacientes.restablecerAcceso(yo, id);
+	}
+
 	@GetMapping("/{id}/configuracion")
 	ConfiguracionService.Historial configuracion(@AuthenticationPrincipal CuentaAutenticada yo, @PathVariable UUID id) {
 		return configuraciones.historial(yo, id);

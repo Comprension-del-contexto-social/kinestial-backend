@@ -14,7 +14,7 @@ import java.util.UUID;
 @Table(schema = "identidad")
 public class RegistroAcceso {
 
-	public enum Accion { VER_FICHA, VER_EVOLUCION, VER_SESION }
+	public enum Accion { VER_FICHA, VER_EVOLUCION, VER_SESION, RESTABLECER_ACCESO }
 
 	@Id
 	private UUID id;

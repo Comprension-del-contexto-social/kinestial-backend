@@ -23,6 +23,8 @@ public class Cuenta {
 	@Enumerated(EnumType.STRING)
 	private Estado estado;
 	private int intentosFallidos;
+	/** Cambia con la contraseña: una sesión abierta con la versión anterior deja de servir. */
+	private int versionAcceso;
 	private Instant creadaEn;
 
 	protected Cuenta() {
@@ -39,6 +41,7 @@ public class Cuenta {
 	public void activar(String hashContrasena) {
 		this.hashContrasena = hashContrasena;
 		this.estado = Estado.ACTIVA;
+		this.versionAcceso++;
 	}
 
 	public UUID getId() {
@@ -55,6 +58,10 @@ public class Cuenta {
 
 	public String getHashContrasena() {
 		return hashContrasena;
+	}
+
+	public int getVersionAcceso() {
+		return versionAcceso;
 	}
 
 	public Estado getEstado() {

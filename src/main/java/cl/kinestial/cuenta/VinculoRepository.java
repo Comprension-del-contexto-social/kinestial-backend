@@ -12,4 +12,6 @@ public interface VinculoRepository extends JpaRepository<VinculoProfesional, UUI
 		select v from VinculoProfesional v join fetch v.cuenta c join fetch v.institucion
 		where c.id = :cuentaId and v.activo and c.estado = ACTIVA""")
 	Optional<VinculoProfesional> activoDe(UUID cuentaId);
+
+	boolean existsByCuentaId(UUID cuentaId);
 }

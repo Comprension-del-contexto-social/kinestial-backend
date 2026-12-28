@@ -41,6 +41,11 @@ class LimitadorIntentos {
 		porClave.remove(clave);
 	}
 
+	/** Con una contraseña nueva, los fallos con la anterior ya no cuentan. */
+	void liberar(String rut) {
+		porClave.keySet().removeIf(clave -> clave.endsWith("|" + rut));
+	}
+
 	private boolean vencido(Fallos fallos) {
 		return fallos.ultimo.plus(ESPERA).isBefore(reloj.instant());
 	}

@@ -50,7 +50,7 @@ class AutenticacionService {
 		String clave = origen + "|" + (Rut.esValido(rut) ? rut : "");
 		Optional<Ingreso> ingreso = cuenta
 			.filter(c -> coincide && !limitador.detenido(clave))
-			.flatMap(c -> usuario(c.getId()).map(u -> new Ingreso(new CuentaAutenticada(c.getId()), u)));
+			.flatMap(c -> usuario(c.getId()).map(u -> new Ingreso(new CuentaAutenticada(c.getId(), c.getVersionAcceso()), u)));
 		if (ingreso.isEmpty()) {
 			limitador.fallo(clave);
 			throw new Rechazo(HttpStatus.UNAUTHORIZED, "CREDENCIALES", "RUT o contraseña incorrectos.");

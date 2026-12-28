@@ -15,6 +15,7 @@ create table identidad.cuenta (
     hash_contrasena text,
     estado text not null check (estado in ('PENDIENTE', 'ACTIVA', 'BLOQUEADA')),
     intentos_fallidos integer not null default 0,
+    version_acceso integer not null,
     creada_en timestamptz not null,
     check (estado <> 'ACTIVA' or hash_contrasena is not null)
 );
@@ -74,6 +75,7 @@ create table identidad.credencial_activacion (
     cuenta_id uuid not null references identidad.cuenta,
     hash_credencial text not null unique,
     emitida_por_vinculo_id uuid not null references identidad.vinculo_profesional,
+    restablece boolean not null,
     creada_en timestamptz not null,
     expira_en timestamptz not null,
     usada_en timestamptz

@@ -27,25 +27,48 @@ public class CredencialService {
 		"contrasena", "password", "qwerty", "qwertyuiop", "asdfghjkl", "kinestial", "paciente", "abcdefgh", "bienvenido");
 
 	private final CredencialRepository credenciales;
+	private final VinculoRepository vinculos;
+	private final LimitadorIntentos limitador;
 	private final PasswordEncoder codificador;
 	private final Clock reloj;
 	private final SecureRandom azar = new SecureRandom();
 
-	CredencialService(CredencialRepository credenciales, PasswordEncoder codificador, Clock reloj) {
+	CredencialService(CredencialRepository credenciales, VinculoRepository vinculos, LimitadorIntentos limitador,
+			PasswordEncoder codificador, Clock reloj) {
 		this.credenciales = credenciales;
+		this.vinculos = vinculos;
+		this.limitador = limitador;
 		this.codificador = codificador;
 		this.reloj = reloj;
 	}
 
-	/** Emite una credencial y borra las anteriores sin usar. */
+	/** Para la primera contraseña de una cuenta. */
 	@Transactional
 	public CredencialEmitida emitir(Cuenta cuenta, VinculoProfesional emisor) {
 		if (cuenta.getEstado() != Cuenta.Estado.PENDIENTE) {
 			throw Rechazo.conflicto("CUENTA_ACTIVA", "La cuenta ya está activa.");
 		}
+		return guardar(cuenta, emisor);
+	}
+
+	/** Para quien olvidó su contraseña. La anterior sirve hasta que se use la credencial: pedirla no deja a nadie fuera. */
+	@Transactional
+	public CredencialEmitida restablecer(Cuenta cuenta, VinculoProfesional emisor) {
+		if (cuenta.getEstado() == Cuenta.Estado.PENDIENTE) {
+			throw Rechazo.conflicto("CUENTA_PENDIENTE", "La cuenta todavía no se activa.");
+		}
+		// Con esa credencial se podría entrar como el especialista que esa persona también es.
+		if (vinculos.existsByCuentaId(cuenta.getId())) {
+			throw Rechazo.conflicto("NO_DISPONIBLE", "Esta cuenta no se puede restablecer desde la ficha.");
+		}
+		return guardar(cuenta, emisor);
+	}
+
+	private CredencialEmitida guardar(Cuenta cuenta, VinculoProfesional emisor) {
 		byte[] bytes = new byte[32];
 		azar.nextBytes(bytes);
 		String valor = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+		credenciales.bloquear(cuenta.getId());
 		credenciales.borrarSinUsar(cuenta.getId());
 		var guardada = credenciales.save(new CredencialActivacion(cuenta, hash(valor), emisor, reloj.instant()));
 		return new CredencialEmitida(valor, guardada.getExpiraEn());
@@ -66,6 +89,7 @@ public class CredencialService {
 			.filter(c -> c.sirve(rut, ahora))
 			.orElseThrow(() -> new Rechazo(HttpStatus.BAD_REQUEST, "ACTIVACION_RECHAZADA", "No fue posible activar la cuenta."))
 			.usar(codificador.encode(contrasena), ahora);
+		limitador.liberar(rut);
 	}
 
 	/** Las primeras que se prueban contra una cuenta: el propio RUT, las más comunes y los caracteres repetidos. */

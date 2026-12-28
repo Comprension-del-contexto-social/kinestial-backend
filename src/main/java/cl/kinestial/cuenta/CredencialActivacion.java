@@ -9,12 +9,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
-/** De un solo uso y con vigencia de siete días. Solo se guarda su hash (RF-01). */
+/** De un solo uso. Activa una cuenta (siete días, RF-01) o restablece su contraseña (un día). Solo se guarda su hash. */
 @Entity
 @Table(schema = "identidad")
 public class CredencialActivacion {
 
-	static final Duration VIGENCIA = Duration.ofDays(7);
+	static final Duration PARA_ACTIVAR = Duration.ofDays(7);
+	static final Duration PARA_RESTABLECER = Duration.ofDays(1);
 
 	@Id
 	private UUID id;
@@ -23,6 +24,7 @@ public class CredencialActivacion {
 	private String hashCredencial;
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
 	private VinculoProfesional emitidaPorVinculo;
+	private boolean restablece;
 	private Instant creadaEn;
 	private Instant expiraEn;
 	private Instant usadaEn;
@@ -36,12 +38,13 @@ public class CredencialActivacion {
 		this.hashCredencial = hashCredencial;
 		this.emitidaPorVinculo = emisor;
 		this.creadaEn = ahora;
-		this.expiraEn = ahora.plus(VIGENCIA);
+		this.restablece = cuenta.getEstado() != Cuenta.Estado.PENDIENTE;
+		this.expiraEn = ahora.plus(restablece ? PARA_RESTABLECER : PARA_ACTIVAR);
 	}
 
 	boolean sirve(String rut, Instant ahora) {
 		return usadaEn == null && ahora.isBefore(expiraEn) && cuenta.getRut().equals(rut)
-			&& cuenta.getEstado() == Cuenta.Estado.PENDIENTE;
+			&& restablece == (cuenta.getEstado() != Cuenta.Estado.PENDIENTE);
 	}
 
 	void usar(String hashContrasena, Instant ahora) {

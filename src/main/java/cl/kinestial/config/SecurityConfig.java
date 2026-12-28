@@ -1,5 +1,6 @@
 package cl.kinestial.config;
 
+import cl.kinestial.cuenta.CuentaRepository;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -8,6 +9,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -17,8 +19,10 @@ import org.springframework.security.web.csrf.CsrfException;
 class SecurityConfig {
 
 	@Bean
-	SecurityFilterChain filtros(HttpSecurity http, CookieCsrfTokenRepository csrf, SecurityContextRepository contextos) {
+	SecurityFilterChain filtros(HttpSecurity http, CookieCsrfTokenRepository csrf, SecurityContextRepository contextos,
+			CuentaRepository cuentas) {
 		return http
+			.addFilterBefore(new CurrentPasswordFilter(cuentas), AuthorizationFilter.class)
 			.authorizeHttpRequests(rutas -> rutas
 				.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 				.requestMatchers("/error").denyAll()
