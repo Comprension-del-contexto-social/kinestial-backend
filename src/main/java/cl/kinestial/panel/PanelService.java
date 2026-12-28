@@ -24,7 +24,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Lo que ve el paciente: solo lo suyo, nunca borradores (RF-08) y solo sesiones completas. */
+/** Lo que ve el paciente: solo lo suyo, nunca borradores (RF-08). El panel y el historial traen solo sesiones completas. */
 @Service
 class PanelService {
 
