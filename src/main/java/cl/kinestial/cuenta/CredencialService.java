@@ -1,0 +1,72 @@
+package cl.kinestial.cuenta;
+
+import cl.kinestial.comun.Rechazo;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class CredencialService {
+
+	/** El texto solo existe en esta respuesta: no se puede volver a consultar. */
+	public record CredencialEmitida(String credencial, Instant expiraEn) {
+	}
+
+	private final CredencialRepository credenciales;
+	private final PasswordEncoder codificador;
+	private final Clock reloj;
+	private final SecureRandom azar = new SecureRandom();
+
+	CredencialService(CredencialRepository credenciales, PasswordEncoder codificador, Clock reloj) {
+		this.credenciales = credenciales;
+		this.codificador = codificador;
+		this.reloj = reloj;
+	}
+
+	/** Emite una credencial y borra las anteriores sin usar. */
+	@Transactional
+	public CredencialEmitida emitir(Cuenta cuenta, VinculoProfesional emisor) {
+		if (cuenta.getEstado() != Cuenta.Estado.PENDIENTE) {
+			throw Rechazo.conflicto("CUENTA_ACTIVA", "La cuenta ya está activa.");
+		}
+		byte[] bytes = new byte[32];
+		azar.nextBytes(bytes);
+		String valor = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+		credenciales.borrarSinUsar(cuenta.getId());
+		var guardada = credenciales.save(new CredencialActivacion(cuenta, hash(valor), emisor, reloj.instant()));
+		return new CredencialEmitida(valor, guardada.getExpiraEn());
+	}
+
+	/** El mismo error en todos los casos: no dice si falló el RUT, la credencial o el plazo. */
+	@Transactional
+	public void activar(String rut, String credencial, String contrasena) {
+		// BCrypt solo considera los primeros 72 bytes: una contraseña más larga se rechaza en vez de cortarse.
+		if (contrasena == null || contrasena.length() < 8 || contrasena.getBytes(StandardCharsets.UTF_8).length > 72) {
+			throw Rechazo.invalido("La contraseña debe tener entre 8 y 72 caracteres.");
+		}
+		Instant ahora = reloj.instant();
+		credenciales.porHash(hash(credencial == null ? "" : credencial))
+			.filter(c -> c.sirve(rut, ahora))
+			.orElseThrow(() -> new Rechazo(HttpStatus.BAD_REQUEST, "ACTIVACION_RECHAZADA", "No fue posible activar la cuenta."))
+			.usar(codificador.encode(contrasena), ahora);
+	}
+
+	/** Basta SHA-256 porque el valor es aleatorio y largo: no se puede adivinar probando. */
+	private static String hash(String valor) {
+		try {
+			byte[] resumen = MessageDigest.getInstance("SHA-256").digest(valor.getBytes(StandardCharsets.UTF_8));
+			return HexFormat.of().formatHex(resumen);
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+}
