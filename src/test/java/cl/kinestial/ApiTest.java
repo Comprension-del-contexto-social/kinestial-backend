@@ -343,10 +343,14 @@ class ApiTest {
 		var paciente = new Cliente(puerto);
 		String datos = "{\"rut\":\"" + rut + "\",\"credencial\":\"" + credencial + "\",\"contrasena\":\"%s\"}";
 		for (String obvia : new String[] { "12345678", "Kinestial2026", "contraseña1", "aaaaaaaaaa", "1212121212", rut,
-			"mi" + rut.split("-")[0], "PASSWORD123" }) {
-			assertThat(paciente.post("/autenticacion/activar", datos.formatted(obvia)).codigo()).as(obvia).isEqualTo("DATOS_INVALIDOS");
+			"mi" + rut.split("-")[0], "PASSWORD123", "corta1" }) {
+			var rechazo = paciente.post("/autenticacion/activar", datos.formatted(obvia));
+			assertThat(rechazo.codigo()).as(obvia).isEqualTo("DATOS_INVALIDOS");
+			assertThat(rechazo.cuerpo().get("mensaje").asString()).startsWith("La contraseña debe contener al menos 8 caracteres");
 		}
-		assertThat(activar(paciente, rut, credencial).estado()).isEqualTo(204);
+		// Con la misma credencial y en la misma página, después de todos esos rechazos.
+		assertThat(paciente.post("/autenticacion/activar", datos.formatted("Kinestial123@1")).estado()).isEqualTo(204);
+		assertThat(new Cliente(puerto).ingresar(rut, "Kinestial123@1").get("/mi-panel").estado()).isEqualTo(200);
 	}
 
 	@Test

@@ -23,6 +23,10 @@ public class CredencialService {
 	public record CredencialEmitida(String credencial, Instant expiraEn) {
 	}
 
+	/** Lo que se comprueba, dicho a la persona. La web muestra lo mismo bajo el campo. */
+	private static final String REQUISITOS = "La contraseña debe contener al menos 8 caracteres, con 4 letras o números distintos. "
+		+ "No puede incluir tu RUT ni ser solo una palabra o secuencia común, aunque termine en números, como \"contraseña1\" o \"12345678\".";
+
 	private static final Set<String> COMUNES = Set.of("12345678", "123456789", "1234567890", "87654321", "contraseña",
 		"contrasena", "password", "qwerty", "qwertyuiop", "asdfghjkl", "kinestial", "paciente", "abcdefgh", "bienvenido");
 
@@ -77,12 +81,12 @@ public class CredencialService {
 	/** El mismo error en todos los casos: no dice si falló el RUT, la credencial o el plazo. */
 	@Transactional
 	public void activar(String rut, String credencial, String contrasena) {
-		// BCrypt solo considera los primeros 72 bytes: una contraseña más larga se rechaza en vez de cortarse.
-		if (contrasena == null || contrasena.length() < 8 || contrasena.getBytes(StandardCharsets.UTF_8).length > 72) {
-			throw Rechazo.invalido("La contraseña debe tener entre 8 y 72 caracteres.");
+		if (contrasena == null || contrasena.length() < 8 || esObvia(contrasena, rut)) {
+			throw Rechazo.invalido(REQUISITOS);
 		}
-		if (esObvia(contrasena, rut)) {
-			throw Rechazo.invalido("Esa contraseña es fácil de adivinar. Elige otra.");
+		// BCrypt solo considera los primeros 72 bytes: una contraseña más larga se rechaza en vez de cortarse.
+		if (contrasena.getBytes(StandardCharsets.UTF_8).length > 72) {
+			throw Rechazo.invalido("La contraseña puede tener hasta 72 caracteres. Las tildes y la ñ cuentan como dos.");
 		}
 		Instant ahora = reloj.instant();
 		credenciales.porHash(hash(credencial == null ? "" : credencial))
@@ -92,13 +96,17 @@ public class CredencialService {
 		limitador.liberar(rut);
 	}
 
-	/** Las primeras que se prueban contra una cuenta: el propio RUT, las más comunes y los caracteres repetidos. */
+	/**
+	 * Las primeras que se prueban contra una cuenta: el propio RUT, las más comunes y los caracteres repetidos.
+	 * Una palabra común con algo más que números al final se acepta, como "Kinestial123@1".
+	 */
 	private static boolean esObvia(String contrasena, String rut) {
 		String limpia = contrasena.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+		String palabra = contrasena.toLowerCase(Locale.ROOT);
 		String numero = rut == null ? "" : rut.split("-")[0];
 		return limpia.chars().distinct().count() < 4
 			|| numero.length() >= 7 && limpia.contains(numero)
-			|| COMUNES.stream().anyMatch(comun -> limpia.replaceAll("\\d+$", "").equals(comun) || limpia.equals(comun));
+			|| COMUNES.stream().anyMatch(comun -> palabra.replaceAll("\\d+$", "").equals(comun) || palabra.equals(comun));
 	}
 
 	/** Basta SHA-256 porque el valor es aleatorio y largo: no se puede adivinar probando. */
