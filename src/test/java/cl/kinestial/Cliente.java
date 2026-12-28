@@ -33,8 +33,12 @@ class Cliente {
 	}
 
 	Cliente ingresar(String rut) {
+		return ingresar(rut, "kinestial");
+	}
+
+	Cliente ingresar(String rut, String contrasena) {
 		Respuesta r = post("/autenticacion/ingresar", """
-			{"rut":"%s","contrasena":"kinestial"}""".formatted(rut));
+			{"rut":"%s","contrasena":"%s"}""".formatted(rut, contrasena));
 		if (r.estado != 200) {
 			throw new AssertionError("No ingresó " + rut + ": " + r.estado + " " + r.cuerpo);
 		}

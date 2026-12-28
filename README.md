@@ -33,6 +33,8 @@ SPRING_PROFILES_ACTIVE=ejemplo ./mvnw spring-boot:run   # sin el perfil, la base
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | Conexión a PostgreSQL |
 | `COOKIE_SEGURA=true` | Cookie de sesión solo por HTTPS |
 
+En un despliegue, el servidor va detrás de un proxy inverso con HTTPS que reciba cada petición completa antes de pasarla (en nginx, el valor por defecto de `proxy_request_buffering`). Sin eso, muchas conexiones lentas pueden ocupar todos los hilos.
+
 ## Organización
 
 | Paquete | Contenido |

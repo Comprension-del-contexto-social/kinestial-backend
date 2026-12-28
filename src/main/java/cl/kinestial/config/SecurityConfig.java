@@ -21,6 +21,7 @@ class SecurityConfig {
 		return http
 			.authorizeHttpRequests(rutas -> rutas
 				.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+				.requestMatchers("/error").denyAll()
 				.requestMatchers("/api/autenticacion/ingresar", "/api/autenticacion/activar", "/api/autenticacion/salir").permitAll()
 				.requestMatchers("/api/pacientes/**").hasRole("ESPECIALISTA")
 				.requestMatchers("/api/mi-panel/**").hasRole("PACIENTE")

@@ -9,6 +9,7 @@ import cl.kinestial.cuenta.Rut;
 import cl.kinestial.cuenta.VinculoProfesional;
 import cl.kinestial.ejemplo.DatosDeEjemplo;
 import jakarta.persistence.EntityManager;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Instant;
@@ -16,6 +17,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -198,7 +201,11 @@ class ApiTest {
 	}
 
 	private int conCookie(String cookie) {
-		return new Cliente(puerto).enviar(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + puerto + "/api/pacientes"))
+		return conCookie(cookie, "/api/pacientes");
+	}
+
+	private int conCookie(String cookie, String ruta) {
+		return new Cliente(puerto).enviar(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + puerto + ruta))
 			.header("Cookie", cookie).build()).estado();
 	}
 
@@ -320,13 +327,46 @@ class ApiTest {
 		assertThat(activar(paciente, "12345678-5", segunda).cuerpo()).isEqualTo(activar(paciente, rut, "inventada").cuerpo());
 		assertThat(activar(paciente, rut, segunda).estado()).isEqualTo(204);
 		assertThat(activar(paciente, rut, segunda).estado()).isEqualTo(400);
-		assertThat(paciente.ingresar(rut).get("/mi-panel").cuerpo().get("conclusionEncargado").isNull()).isTrue();
+		assertThat(paciente.ingresar(rut, "rodilla-azul").get("/mi-panel").cuerpo().get("conclusionEncargado").isNull()).isTrue();
 		assertThat(camila.post("/pacientes/" + id + "/credencial", null).codigo()).isEqualTo("CUENTA_ACTIVA");
 		assertThat(salida.getAll()).doesNotContain(rut, primera, segunda);
 	}
 
 	private Respuesta activar(Cliente c, String rut, String credencial) {
-		return c.post("/autenticacion/activar", "{\"rut\":\"%s\",\"credencial\":\"%s\",\"contrasena\":\"kinestial\"}".formatted(rut, credencial));
+		return c.post("/autenticacion/activar", "{\"rut\":\"%s\",\"credencial\":\"%s\",\"contrasena\":\"rodilla-azul\"}".formatted(rut, credencial));
+	}
+
+	@Test
+	void unaContrasenaObviaNoSeAceptaYLaCredencialSigueSirviendo() {
+		String rut = rutNuevo();
+		String credencial = crear(camila, rut).cuerpo().get("credencial").asString();
+		var paciente = new Cliente(puerto);
+		String datos = "{\"rut\":\"" + rut + "\",\"credencial\":\"" + credencial + "\",\"contrasena\":\"%s\"}";
+		for (String obvia : new String[] { "12345678", "Kinestial2026", "contraseña1", "aaaaaaaaaa", "1212121212", rut,
+			"mi" + rut.split("-")[0], "PASSWORD123" }) {
+			assertThat(paciente.post("/autenticacion/activar", datos.formatted(obvia)).codigo()).as(obvia).isEqualTo("DATOS_INVALIDOS");
+		}
+		assertThat(activar(paciente, rut, credencial).estado()).isEqualTo(204);
+	}
+
+	@Test
+	void lasConexionesAMediasNoDejanFueraALosDemas() throws Exception {
+		var lentas = new ArrayList<Socket>();
+		try {
+			for (int i = 0; i < 300; i++) {
+				var lenta = new Socket("127.0.0.1", puerto);
+				lentas.add(lenta);
+				lenta.getOutputStream().write(("POST /api/autenticacion/ingresar HTTP/1.1\r\nHost: localhost\r\n"
+					+ "Content-Type: application/json\r\nContent-Length: 50\r\n\r\n{").getBytes());
+			}
+			Thread.sleep(500);
+			var respuesta = CompletableFuture.supplyAsync(() -> camila.get("/pacientes").estado());
+			assertThat(respuesta.get(5, TimeUnit.SECONDS)).isEqualTo(200);
+		} finally {
+			for (var lenta : lentas) {
+				lenta.close();
+			}
+		}
 	}
 
 	@Test
@@ -582,6 +622,7 @@ class ApiTest {
 	void loDesconocidoNoRevelaDetalles() {
 		assertThat(camila.get("/pacientes/no-es-un-uuid").estado()).isEqualTo(404);
 		assertThat(camila.get("/no-existe").codigo()).isEqualTo("NO_ENCONTRADO");
+		assertThat(conCookie("SESION=" + camila.cookie("SESION"), "/error")).isEqualTo(403);
 		Respuesta r = camila.put("/pacientes", "{}");
 		assertThat(r.estado()).isEqualTo(405);
 		assertThat(r.http().body()).doesNotContain("exception", "trace", "spring");

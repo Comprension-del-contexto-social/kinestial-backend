@@ -9,6 +9,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,9 @@ public class CredencialService {
 	/** El texto solo existe en esta respuesta: no se puede volver a consultar. */
 	public record CredencialEmitida(String credencial, Instant expiraEn) {
 	}
+
+	private static final Set<String> COMUNES = Set.of("12345678", "123456789", "1234567890", "87654321", "contraseña",
+		"contrasena", "password", "qwerty", "qwertyuiop", "asdfghjkl", "kinestial", "paciente", "abcdefgh", "bienvenido");
 
 	private final CredencialRepository credenciales;
 	private final PasswordEncoder codificador;
@@ -53,11 +58,23 @@ public class CredencialService {
 		if (contrasena == null || contrasena.length() < 8 || contrasena.getBytes(StandardCharsets.UTF_8).length > 72) {
 			throw Rechazo.invalido("La contraseña debe tener entre 8 y 72 caracteres.");
 		}
+		if (esObvia(contrasena, rut)) {
+			throw Rechazo.invalido("Esa contraseña es fácil de adivinar. Elige otra.");
+		}
 		Instant ahora = reloj.instant();
 		credenciales.porHash(hash(credencial == null ? "" : credencial))
 			.filter(c -> c.sirve(rut, ahora))
 			.orElseThrow(() -> new Rechazo(HttpStatus.BAD_REQUEST, "ACTIVACION_RECHAZADA", "No fue posible activar la cuenta."))
 			.usar(codificador.encode(contrasena), ahora);
+	}
+
+	/** Las primeras que se prueban contra una cuenta: el propio RUT, las más comunes y los caracteres repetidos. */
+	private static boolean esObvia(String contrasena, String rut) {
+		String limpia = contrasena.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+		String numero = rut == null ? "" : rut.split("-")[0];
+		return limpia.chars().distinct().count() < 4
+			|| numero.length() >= 7 && limpia.contains(numero)
+			|| COMUNES.stream().anyMatch(comun -> limpia.replaceAll("\\d+$", "").equals(comun) || limpia.equals(comun));
 	}
 
 	/** Basta SHA-256 porque el valor es aleatorio y largo: no se puede adivinar probando. */
